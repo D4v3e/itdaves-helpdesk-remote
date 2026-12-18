@@ -76,12 +76,32 @@ jobs:
         with:
           version: ${{ env.LLVM_VERSION }}
 
-      - name: Install flutter
-        uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225 # v2.12.0
-        with:
-          channel: "stable"
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          architecture: x64
+      - name: Install pinned Flutter SDK on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Git for Windows no longer supplies unzip on the hosted image.
+          # Use the same SDK, checked against Flutter's releases_windows.json.
+          $archive = "flutter_windows_" + $env:FLUTTER_VERSION + "-stable.zip"
+          $zip = Join-Path $env:RUNNER_TEMP $archive
+          $url = "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/$archive"
+          curl.exe --fail --location --retry 3 --output $zip $url
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter SDK download failed' }
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash -ne 'b8a7485acd3c6fb23a76b7ac09f89e8d93d62fbff7147c6f5f8c5686d949eeac') {
+            throw 'Flutter SDK checksum mismatch'
+          }
+          $stage = Join-Path $env:RUNNER_TEMP 'flutter-sdk'
+          $root = "C:\hostedtoolcache\windows\flutter\stable-$($env:FLUTTER_VERSION)-x64"
+          if (Test-Path -LiteralPath $root) { throw 'Unexpected existing Flutter SDK' }
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          tar.exe -xf $zip -C $stage
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter SDK extraction failed' }
+          New-Item -ItemType Directory -Force -Path (Split-Path -Parent $root) | Out-Null
+          Move-Item -LiteralPath (Join-Path $stage 'flutter') -Destination $root
+          if (!(Test-Path -LiteralPath "$root\bin\flutter.bat")) { throw 'Flutter binary missing' }
+          "FLUTTER_ROOT=$root" >> $env:GITHUB_ENV
+          "$root\bin" >> $env:GITHUB_PATH
+          "$root\bin\cache\dart-sdk\bin" >> $env:GITHUB_PATH
 
       - name: Replace engine with rustdesk custom flutter engine
         # Public zip; same URL as upstream 1.5.3 flutter-build.yml.
