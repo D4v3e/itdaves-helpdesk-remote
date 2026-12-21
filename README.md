@@ -16,7 +16,7 @@ The corresponding source for this modified client is this repository. See [NOTIC
 - IT Dave's Helpdesk icons and colours in place of the RustDesk mark in the Windows UI.
 - The ID/rendezvous server and public key are compiled in, so the executable connects to `remote.itdaveshelpdesk.co.uk` regardless of its filename.
 - Official RustDesk auto-update and “powered by” UI are disabled (`is_custom_client()` is true because the app name is no longer `RustDesk`).
-- The Windows executable is `ITDavesHelpdesk.exe`.
+- The Windows executable is `ITDavesHelpdesk.exe`. The Windows runtime and installer both use `ITDavesHelpdesk` as the internal product name. Translated messages retain the IT Dave's Helpdesk label.
 
 No RustDesk Server Pro code is included. The server this client talks to is the official open-source `hbbs`/`hbbr` 1.1.16.
 

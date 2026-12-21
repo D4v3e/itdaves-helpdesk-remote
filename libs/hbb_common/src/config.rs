@@ -49,6 +49,14 @@ pub const READ_TIMEOUT: u64 = 18_000;
 // https://www.onsip.com/voip-resources/voip-fundamentals/what-is-nat-keepalive
 pub const REG_INTERVAL: i64 = 15_000;
 pub const COMPRESS_LEVEL: i32 = 3;
+
+// Match the Windows MSI ProductName and executable stem. The visible label
+// is for translated text and must never be used as an installer identifier.
+pub const ITD_DISPLAY_NAME: &str = "IT Dave's Helpdesk";
+#[cfg(windows)]
+pub const ITD_APP_NAME: &str = "ITDavesHelpdesk";
+#[cfg(not(windows))]
+pub const ITD_APP_NAME: &str = ITD_DISPLAY_NAME;
 const SERIAL: i32 = 3;
 const CONFIG_STORE_LOG_INTERVAL: Duration = Duration::from_secs(30);
 
@@ -68,7 +76,7 @@ lazy_static::lazy_static! {
     static ref ONLINE: Mutex<HashMap<String, i64>> = Default::default();
     pub static ref PROD_RENDEZVOUS_SERVER: RwLock<String> = RwLock::new("remote.itdaveshelpdesk.co.uk".to_owned());
     pub static ref EXE_RENDEZVOUS_SERVER: RwLock<String> = Default::default();
-    pub static ref APP_NAME: RwLock<String> = RwLock::new("IT Dave's Helpdesk".to_owned());
+    pub static ref APP_NAME: RwLock<String> = RwLock::new(ITD_APP_NAME.to_owned());
     static ref KEY_PAIR: Mutex<Option<KeyPair>> = Default::default();
     static ref USER_DEFAULT_CONFIG: RwLock<(UserDefaultConfig, Instant)> = RwLock::new((UserDefaultConfig::load(), Instant::now()));
     pub static ref NEW_STORED_PEER_CONFIG: Mutex<HashSet<String>> = Default::default();

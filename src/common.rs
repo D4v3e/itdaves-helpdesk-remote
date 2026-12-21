@@ -1234,7 +1234,7 @@ pub fn is_rustdesk() -> bool {
 
 #[inline]
 pub fn get_uri_prefix() -> String {
-    // APP_NAME has spaces and an apostrophe; the URI scheme must be a single token.
+    // Keep the registered URI scheme stable across display names.
     if !is_rustdesk() {
         return "itdaveshelpdesk://".to_owned();
     }
@@ -2514,7 +2514,7 @@ pub fn apply_itdaves_branded_defaults() {
     // Compile-time defaults in hbb_common also point here. These overwrite maps
     // lock the ID server and key so a renamed exe still uses this host, and so a
     // leftover official RustDesk config cannot take over.
-    *config::APP_NAME.write().unwrap() = "IT Dave's Helpdesk".to_owned();
+    *config::APP_NAME.write().unwrap() = config::ITD_APP_NAME.to_owned();
     *config::PROD_RENDEZVOUS_SERVER.write().unwrap() =
         "remote.itdaveshelpdesk.co.uk".to_owned();
     {
