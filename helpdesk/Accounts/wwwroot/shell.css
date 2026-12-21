@@ -22,6 +22,7 @@ button{background:var(--orange);border-color:var(--orange);font-weight:660;paddi
 .grid{gap:26px;grid-template-columns:1.25fr 1fr;align-items:start;margin-top:18px}
 .row,li{padding:15px 0;border-top:1px solid var(--line)}
 .row button{font-size:14px}ol{list-style:none;padding:0;margin-bottom:0}
+.connect{width:100%;margin:10px 0}.connect+small{text-align:center}
 .empty{padding:20px;border:1px dashed #477174;border-radius:10px;color:#d2e5e5}
 footer{border:0;border-top:1px solid var(--line);font-size:13px}
 @media(max-width:800px){#gate,.grid{grid-template-columns:1fr;gap:20px}main{padding:36px 0}.bar,.row,footer{flex-wrap:wrap}.lead p{margin:0}}

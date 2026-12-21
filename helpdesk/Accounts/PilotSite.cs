@@ -7,6 +7,7 @@ namespace Helpdesk;
 public sealed record PilotSite(IPAddress Local, IPAddress Receiver, X509Certificate2 Certificate,
     ReceiverBinding? Binding = null)
 {
+    public VisitPair? Pair { get; init; }
     public const string Origin = "https://helpdesk-account.home.lab:48733";
     private sealed record Deployment(string Listen, string Receiver, string Leaf, ReceiverBinding? Binding = null);
     static IPAddress Lab(string text)
@@ -21,7 +22,8 @@ public sealed record PilotSite(IPAddress Local, IPAddress Receiver, X509Certific
     {
         if (path.StartsWithSegments("/receiver"))
             return Binding != null && Receiver.Equals(remote) &&
-                (path == "/receiver/begin" || path == "/receiver/enrol");
+                (path == "/receiver/begin" || path == "/receiver/enrol" ||
+                 (Pair != null && path == "/receiver/visit"));
         return Local.Equals(remote) || (Receiver.Equals(remote) && path == "/health");
     }
 

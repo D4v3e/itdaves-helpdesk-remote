@@ -36,13 +36,11 @@ public sealed class Enrolment(ReceiverBinding binding, TimeProvider clock)
         return challenge.Nonce;
     }
 
-    public async Task<bool> CompleteAsync(AccountDb db, EnrolmentProof proof)
+    public static bool Verify(ReceiverBinding identity, EnrolmentProof proof, byte[] message)
     {
-        var challenge = Interlocked.Exchange(ref pending, null);
-        if (challenge == null || challenge.Expires <= clock.GetUtcNow() ||
-            proof.PublicPoint is not { Length: 65 } point || point[0] != 4 ||
+        if (proof.PublicPoint is not { Length: 65 } point || point[0] != 4 ||
             proof.Signature is not { Length: 64 } ||
-            Convert.ToHexString(SHA256.HashData(point)) != binding.Fingerprint)
+            Convert.ToHexString(SHA256.HashData(point)) != identity.Fingerprint)
             return false;
         try
         {
@@ -50,14 +48,18 @@ public sealed class Enrolment(ReceiverBinding binding, TimeProvider clock)
                 Curve = ECCurve.NamedCurves.nistP256,
                 Q = new ECPoint { X = point[1..33], Y = point[33..] }
             });
-            var prefix = Encoding.ASCII.GetBytes("ITD enrol v1\n" + PilotSite.Origin + "\n");
-            byte[] message = [..prefix, ..challenge.Nonce];
-            if (!verifier.VerifyData(message, proof.Signature,
-                HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation))
-                return false;
+            return verifier.VerifyData(message, proof.Signature,
+                HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
         }
         catch (CryptographicException) { return false; }
+    }
 
+    public async Task<bool> CompleteAsync(AccountDb db, EnrolmentProof proof)
+    {
+        var challenge = Interlocked.Exchange(ref pending, null);
+        var prefix = Encoding.ASCII.GetBytes("ITD enrol v1\n" + PilotSite.Origin + "\n");
+        if (challenge == null || challenge.Expires <= clock.GetUtcNow() ||
+            !Verify(binding, proof, [..prefix, ..challenge.Nonce])) return false;
         await using var tx = await db.Database.BeginTransactionAsync();
         if (challenge.Expires <= clock.GetUtcNow() ||
             !await db.Users.AnyAsync(u => u.Id == challenge.Account)) return false;

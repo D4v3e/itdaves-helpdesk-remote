@@ -12,7 +12,7 @@ async function api(route, body) {
     body: body ? JSON.stringify(body) : undefined
   });
   if (!res.ok) throw new Error(String(res.status));
-  if (res.status !== 204) return res.json();
+  if (res.status !== 204 && res.status !== 202) return res.json();
 }
 let initial = false;
 let polling = 0;
@@ -42,6 +42,10 @@ async function refresh() {
   }
   el('desk').hidden = false;
   text('owner','Signed in · ' + state.name);
+  if(state.canVisit) {
+    text('scope','Use your Helpdesk sign-in to connect through the office relay. This test lasts up to three minutes.');
+    text('foot','End the visit or sign out to disconnect.');
+  }
   if (!state.devices.length) {
     const empty = line('div','No computers enrolled yet. Checking for newly verified computers every five seconds.');
     empty.className='empty';
@@ -66,13 +70,34 @@ async function refresh() {
     };
     row.append(name,btn);
     el('devices').append(row);
+    if(state.canVisit && d.enabled) {
+      const running = !!state.visit && state.visit !== 'Ended';
+      const connect = line('button',running ? 'End visit' : 'Connect to ' + d.label);
+      connect.className='connect';
+      const status=line('small',running ? state.visit : 'Office relay · Passkey sign-in');
+      status.setAttribute('role','status');
+      connect.onclick=async()=>{
+        connect.disabled=true;
+        clearTimeout(polling);
+        try {
+          await api(running?'end':'visit',running ? {} :
+            {receiver:d.receiver,generation:d.generation,enable:true});
+          await refresh();
+        } catch {
+          await refresh().catch(clearPrivate);
+          text('noticeDesk','Visit unavailable. Check the activity list before trying again.');
+        }
+      };
+      el('devices').append(connect,status);
+    }
   }
   for(const event of state.events) {
     const row=line('li',event.action);
     row.append(line('small',new Date(event.at).toLocaleString()));
     el('events').append(row);
   }
-  polling = setTimeout(() => refresh().catch(clearPrivate), state.devices.length ? 60000 : 5000);
+  polling = setTimeout(() => refresh().catch(clearPrivate),
+    state.canVisit ? (state.visit ? 2500 : 15000) : state.devices.length ? 60000 : 5000);
 }
 el('go').onclick=async()=>{
   el('go').disabled=true;

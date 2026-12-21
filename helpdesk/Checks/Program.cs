@@ -123,6 +123,34 @@ try
             "CN=fixture.invalid", deviceKey, HashAlgorithmName.SHA256).CreateSelfSigned(
                 DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddMinutes(5));
         var pilot = new PilotSite(viewer,receiver,testCert,binding);
+        var pair = new VisitPair("1111111111","1222222222","fixture","viewer","192.0.2.1","fixture",new());
+        var livePilot=pilot with { Pair=pair };
+        Check(livePilot.Allowed(receiver,"/receiver/visit") && !livePilot.Allowed(viewer,"/receiver/visit")
+            && !pilot.Allowed(receiver,"/receiver/visit"), "only the bound receiver can redeem on the visit site");
+        var nonce=RandomNumberGenerator.GetHexString(48);
+        VisitProof SignVisit(int sequence) => new(nonce,sequence,point,deviceKey.SignData(
+            VisitProof.Message(pair,nonce,sequence),HashAlgorithmName.SHA256));
+        using var visit=new Visit(id,"fixture",target,1,clock);
+        Check(await visit.AllowedAsync(access,id) && !await visit.AllowedAsync(access,"other")
+            && !await visit.AllowedAsync(access,null),"named passkey session and current grant required");
+        var offer=visit.Offer(nonce);
+        Check(offer is {Length:32} && visit.Offer(nonce)==null,"one launch per challenge");
+        var request=SignVisit(0);
+        Check(visit.Redeem(request with {Challenge=new string('Z',48)},pair,binding)==null &&
+            visit.Redeem(request,pair with {Viewer="1333333333"},binding)==null &&
+            visit.Redeem(request with {Signature=new byte[64]},pair,binding)==null &&
+            visit.Redeem(SignVisit(1),pair,binding)==null,"wrong challenge, other pair, wrong proof and renewal before admission refused");
+        var delivered=visit.Redeem(request,pair,binding);
+        Check(delivered!=null && CryptographicOperations.FixedTimeEquals(offer!,delivered)
+            && visit.Redeem(request,pair,binding)==null,"both authorised roles get matching one-use verifiers");
+        Check(visit.Redeem(SignVisit(1),pair,binding)?.Length==0
+            && visit.Redeem(SignVisit(1),pair,binding)==null,"no verifier on renewal and no replay");
+        using var expiredVisit=new Visit(id,"fixture",target,1,clock);
+        expiredVisit.Offer(nonce);
+        clock.Advance(4);
+        Check(visit.Redeem(SignVisit(2),pair,binding)?.Length==0,"active receiver renewal");
+        clock.Advance(5);
+        Check(expiredVisit.Redeem(request,pair,binding)==null,"stale office request refused");
         Check(pilot.Allowed(receiver,"/receiver/begin") && pilot.Allowed(receiver,"/receiver/enrol")
             && !pilot.Allowed(receiver,"/account/grant") && !pilot.Allowed(viewer,"/receiver/enrol")
             && !pilot.Allowed(System.Net.IPAddress.Parse("127.0.0.3"),"/receiver/begin"),"separate endpoint roles");
@@ -141,8 +169,12 @@ try
         await Send("verify",proof);
         await Send("verify",proof,401);
         await Send("grant",new Change(target,1,false));
+        Check(!await visit.AllowedAsync(access,id),"active visit loses permission after revoke");
         Check(!await access.PermittedAsync(id,target,1),"old grant refused");
         await Send("grant",new Change(target,2,true));
+        Check(!await visit.AllowedAsync(access,id),"regrant cannot revive the previous visit");
+        clock.Advance(8);
+        Check(!visit.Live && visit.Redeem(SignVisit(3),pair,binding)==null,"lost heartbeat closes the lease");
         Check(!await access.PermittedAsync(id,target,1) && await access.PermittedAsync(id,target,3),"stale generation refused");
         Check(await db.History.CountAsync()==7,"audit saved");
         Check(await device.CompleteAsync(db,await Answer(db)) && await access.PermittedAsync(id,target,3)

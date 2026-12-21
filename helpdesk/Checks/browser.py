@@ -46,6 +46,40 @@ with tempfile.TemporaryDirectory(prefix="itd-browser-") as tmp:
             revoke=page.get_by_role("button", name="Revoke access")
             revoke.wait_for()
             page.screenshot(path=artifacts/"granted.png",full_page=True)
+            # Render both pilot actions without launching desktop software.
+            # The test account and WebAuthn site are still loopback-only.
+            assert page.locator(".connect").count() == 0
+            visits = []
+            def mock_state(route):
+                result = route.fetch()
+                state = result.json()
+                state.update(canVisit=True, visit="Opening viewer" if visits == ["visit"] else None)
+                route.fulfill(response=result, json=state)
+            def mock_visit(route):
+                request = route.request
+                assert request.method == "POST"
+                assert request.post_data_json["enable"] is True
+                assert request.post_data_json["generation"] == 1
+                visits.append("visit")
+                route.fulfill(status=202)
+            def mock_end(route):
+                assert route.request.method == "POST"
+                visits.append("end")
+                route.fulfill(status=204)
+            page.route("**/account/me", mock_state)
+            page.route("**/account/visit", mock_visit)
+            page.route("**/account/end", mock_end)
+            page.reload()
+            connect = page.get_by_role("button", name="Connect to Lab workstation")
+            connect.wait_for()
+            page.screenshot(path=artifacts/"connect.png",full_page=True)
+            connect.click()
+            page.get_by_role("button", name="End visit").click()
+            connect.wait_for()
+            assert visits == ["visit", "end"]
+            page.unroute("**/account/me")
+            page.unroute("**/account/visit")
+            page.unroute("**/account/end")
             revoke.click()
             page.get_by_role("button", name="Grant Easy Access").wait_for()
             page.reload()

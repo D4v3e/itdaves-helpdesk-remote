@@ -8,6 +8,15 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
+if(args is ["--receiver-visit"] && OperatingSystem.IsWindows())
+{
+    try { await ReceiverVisit.RunAsync(); }
+    catch(Exception e) {
+        VisitPair.Status("Receiver stopped · "+e.GetType().Name);
+        Environment.ExitCode=1;
+    }
+    return;
+}
 if (args is ["--check-site"])
 {
     var check=PilotSite.Load();
@@ -29,15 +38,25 @@ if (args is ["--check-site"])
 if (Console.IsOutputRedirected || Console.IsInputRedirected) return;
 var site = args switch {
     ["--private-lab"] => PilotSite.Load(),
+    ["--account-visit"] => PilotSite.Load() with { Pair = VisitPair.Load("viewer") },
     [] => null,
     _ => throw new InvalidOperationException("Unknown launch mode")
 };
 var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
     "ITDave", site is null ? "Accounts-Lab" : "Accounts-Private-Pilot");
 Directory.CreateDirectory(folder);
+if(site?.Pair!=null && !File.Exists(Path.Combine(folder,"accounts.db")))
+    throw new InvalidOperationException("Existing private account required");
+if(site?.Pair is {} testPair)
+{
+    if(site.Binding==null || testPair.Leaf!=site.Certificate.GetCertHashString(HashAlgorithmName.SHA256))
+        throw new InvalidOperationException("Check the approved site and computer");
+    testPair.VerifyFolder();
+}
 var pass = RandomNumberGenerator.GetHexString(32);
 await using var app = Portal.Create(Path.Combine(folder, "accounts.db"), pass, site is null ? 48732 : 48733, site);
 await app.StartAsync();
+if (site?.Pair!=null) VisitPair.Status("Private account site ready");
 Console.Title = "IT Dave's Helpdesk | Private sign-in";
 var url=site is null ? "http://localhost:48732/" : PilotSite.Origin+"/";
 Console.WriteLine("IT Dave's Helpdesk   |   Private account pilot\nOpen "+url+" on this PC.");
@@ -101,7 +120,8 @@ public static class Portal
         builder.Services.AddRateLimiter(o =>
         {
             o.RejectionStatusCode = 429;
-            o.AddFixedWindowLimiter("actions", l =>
+            foreach(var policy in new[]{"actions","receiver"})
+                o.AddFixedWindowLimiter(policy, l =>
             {
                 l.PermitLimit = 45;
                 l.Window = TimeSpan.FromMinutes(1);
@@ -133,6 +153,11 @@ public static class Portal
         const string Session = "__Host-itd-session";
         string? SignedIn(HttpContext c) => Handle(c,Session) is string id &&
             sessions.TryGetValue(id,out var s) && s.Until > DateTime.UtcNow ? s.Account : null;
+        var visits=site?.Pair is {} pair && site.Binding is {} computer
+            ? new VisitController(pair,computer,gate,app.Services.GetRequiredService<IServiceScopeFactory>(),
+                session => sessions.TryGetValue(session,out var active) && active.Until>DateTime.UtcNow
+                    ? active.Account : null, app.Lifetime.ApplicationStopping)
+            : null;
         void OpenSession(HttpContext c,string account)
         {
             if(Handle(c,Session) is string old) sessions.Remove(old);
@@ -169,7 +194,7 @@ public static class Portal
         if (site?.Binding is { } binding)
         {
             var enrolment = new Enrolment(binding, TimeProvider.System);
-            var device = app.MapGroup("/receiver").RequireRateLimiting("actions");
+            var device = app.MapGroup("/receiver").RequireRateLimiting("receiver");
             device.AddEndpointFilter(async (ctx, next) =>
             {
                 var c = ctx.HttpContext;
@@ -183,6 +208,9 @@ public static class Portal
                     ? Results.Ok(new { nonce }) : Results.Conflict());
             device.MapPost("/enrol", async (EnrolmentProof proof, AccountDb db) =>
                 await enrolment.CompleteAsync(db, proof) ? Results.NoContent() : Results.Unauthorized());
+            if(visits!=null)
+                device.MapPost("/visit", (VisitProof proof,Access access,AccountDb db) =>
+                    visits.RedeemAsync(proof,access,db));
         }
         var api = app.MapGroup("/account").RequireRateLimiting("actions");
         api.AddEndpointFilter(async (ctx,next) =>
@@ -208,7 +236,8 @@ public static class Portal
                 .Select(a=>new{a.Label,a.Receiver,a.Enabled,a.Generation}).ToListAsync();
             var events = await db.History.Where(a=>a.Account==account).OrderByDescending(a=>a.Id)
                 .Take(10).Select(a=>new{a.Action,a.At}).ToListAsync();
-            return Results.Ok(new { name, devices, events });
+            return Results.Ok(new { name, devices, events, canVisit=visits!=null,
+                visit=visits?.Status(account) });
         });
 
         api.MapPost("/setup", async (FirstRun form, HttpContext c, AccountDb db, IPasskeyHandler<IdentityUser> handler) =>
@@ -273,13 +302,31 @@ public static class Portal
         {
             if(SignedIn(c) is not string id)return Results.Unauthorized();
             if(form.Receiver is not { Length:64 } || !form.Receiver.All(char.IsAsciiHexDigit))return Results.BadRequest();
-            return await access.ChangeAsync(id,form.Receiver,form.Generation,form.Enable)
-                ? Results.NoContent() : Results.Conflict();
+            if(!await access.ChangeAsync(id,form.Receiver,form.Generation,form.Enable))return Results.Conflict();
+            if(!form.Enable) visits?.Stop(id);
+            return Results.NoContent();
         });
+        if(visits!=null)
+        {
+            api.MapPost("/visit", async (HttpContext c,Change form,Access access,AccountDb db) =>
+            {
+                if(SignedIn(c) is not string id || Handle(c,Session) is not string session)
+                    return Results.Unauthorized();
+                return await visits.StartAsync(db,access,id,session,form)
+                    ? Results.Accepted() : Results.Conflict();
+            });
+            api.MapPost("/end", (HttpContext c) =>
+            {
+                if(SignedIn(c) is not string id) return Results.Unauthorized();
+                visits.Stop(id);
+                return Results.NoContent();
+            });
+        }
         api.MapPost("/signout", async (HttpContext c,AccountDb db) =>
         {
             if(Handle(c,Session) is string h && sessions.Remove(h,out var s))
             {
+                visits?.SignOut(h);
                 db.History.Add(new(){Account=s.Account,Action="Signed out"});
                 await db.SaveChangesAsync();
             }
