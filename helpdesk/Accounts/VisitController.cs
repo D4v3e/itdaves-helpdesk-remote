@@ -115,6 +115,7 @@ public sealed class VisitController(VisitPair pair, ReceiverBinding receiver, Se
                 await Task.Delay(750,limit.Token);
         }
         catch(OperationCanceledException) {result="Office visit expired";}
+        catch(System.ComponentModel.Win32Exception ex) {result="Office visit stopped - Windows "+ex.NativeErrorCode;}
         catch(Exception ex) {result="Office visit stopped · "+ex.GetType().Name;}
         finally
         {

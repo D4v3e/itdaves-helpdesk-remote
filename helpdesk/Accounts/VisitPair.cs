@@ -103,14 +103,22 @@ public sealed class DesktopVisit : IDisposable
     public DesktopVisit(VisitPair pair)
     {
         pair.VerifyFolder();
-        using var self=Process.GetCurrentProcess();
-        foreach (var other in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(VisitPair.Client)))
+        // The installed SYSTEM server shares the desktop and executable name.
+        // Track only this user's own pilot child. The marker never grants access.
+        var state=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "ITDave","Visit-1");
+        Directory.CreateDirectory(state);
+        var marker=Path.Combine(state,"previous.pid");
+        using var guard=new FileStream(Path.Combine(state,"launch.lock"),FileMode.OpenOrCreate,
+            FileAccess.ReadWrite,FileShare.None);
+        if(File.Exists(marker))
         {
-            using (other)
+            if(!int.TryParse(File.ReadAllText(marker),out var previous) || previous<=0)
+                throw new InvalidDataException("Invalid test process marker");
+            foreach(var other in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(VisitPair.Client)))
             {
-                if (other.SessionId==self.SessionId &&
-                    string.Equals(other.MainModule?.FileName, VisitPair.Client, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("A test client is already running");
+                using(other)
+                    if(other.Id==previous) throw new InvalidOperationException("A test client is already running");
             }
         }
         this.pair=pair;
@@ -133,7 +141,11 @@ public sealed class DesktopVisit : IDisposable
             start.ArgumentList.Add(remote);
             start.ArgumentList.Add("--relay");
         }
-        try { process=Process.Start(start) ?? throw new InvalidOperationException("Viewer unavailable"); }
+        try {
+            process=Process.Start(start) ?? throw new InvalidOperationException("Viewer unavailable");
+            try { File.WriteAllText(marker,process.Id.ToString()); }
+            catch { process.CloseMainWindow(); process.Dispose(); throw; }
+        }
         catch { pipe.Dispose(); throw; }
     }
 
