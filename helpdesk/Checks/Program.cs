@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Helpdesk;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,20 @@ void Check(bool ok,string label)
     count++;
 }
 const string origin="http://localhost:48739";
+using var deviceKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+var publicKey = deviceKey.ExportParameters(false).Q;
+byte[] point = [4, ..publicKey.X!, ..publicKey.Y!];
+var target = Convert.ToHexString(SHA256.HashData(point));
+var binding = new ReceiverBinding("Lab workstation", target);
+binding.Validate();
+var clock = new PilotClock();
+var device = new Enrolment(binding, clock);
+async Task<EnrolmentProof> Answer(AccountDb db)
+{
+    var challenge = await device.BeginAsync(db) ?? throw new Exception("No registered owner");
+    byte[] message = [..Encoding.ASCII.GetBytes("ITD enrol v1\n" + PilotSite.Origin + "\n"), ..challenge];
+    return new(point, deviceKey.SignData(message, HashAlgorithmName.SHA256));
+}
 if(args is ["--ui",var fixturePath])
 {
     if(!Console.IsOutputRedirected || !Console.IsInputRedirected ||
@@ -23,14 +38,20 @@ if(args is ["--ui",var fixturePath])
     await using var ui=Portal.Create(Path.Combine(fixturePath,"fixture.db"),invite,48739);
     await ui.StartAsync();
     Console.WriteLine(invite);
-    Console.ReadLine();
+    if(Console.ReadLine()=="computer")
+    {
+        using var scope = ui.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AccountDb>();
+        if(!await device.CompleteAsync(db, await Answer(db))) throw new Exception("Registration failed");
+        Console.WriteLine("verified");
+        Console.ReadLine();
+    }
     await ui.StopAsync();
     return;
 }
 var scratch=Directory.CreateTempSubdirectory("itd-account-check-");
 var path=Path.Combine(scratch.FullName,"scratch.db");
 var code=RandomNumberGenerator.GetHexString(32);
-var target=RandomNumberGenerator.GetHexString(64);
 using var auth=new Authenticator();
 Dictionary<string,string> cookies=[];
 using var http=new HttpClient(new HttpClientHandler{UseCookies=false,UseProxy=false}){BaseAddress=new Uri(origin)};
@@ -76,11 +97,39 @@ try
         var db=scope.ServiceProvider.GetRequiredService<AccountDb>();
         var access=scope.ServiceProvider.GetRequiredService<Access>();
         var id=(await db.Users.SingleAsync()).Id;
-        db.Assignments.Add(new(){Account=id,Receiver=target,Label="Synthetic lab PC"});
-        await db.SaveChangesAsync();
+        var expired = await Answer(db);
+        clock.Advance(61);
+        Check(!await device.CompleteAsync(db,expired),"expired enrolment refused");
+        var invalid = await Answer(db);
+        invalid.Signature[0] ^= 1;
+        Check(!await device.CompleteAsync(db,invalid),"wrong signature refused");
+        var wrong = await Answer(db);
+        byte[] otherPoint = [..point];
+        otherPoint[1] ^= 1;
+        Check(!await device.CompleteAsync(db,wrong with { PublicPoint = otherPoint }),"wrong computer refused");
+        var replaced = await Answer(db);
+        await Answer(db);
+        Check(!await device.CompleteAsync(db,replaced),"superseded request refused");
+        Check(!await db.Assignments.AnyAsync(),"no assignment on failed proof");
+        var signed = await Answer(db);
+        Check(await device.CompleteAsync(db,signed),"pinned receiver verified");
+        Check(!await device.CompleteAsync(db,signed),"used proof refused");
         Check(!await access.PermittedAsync(id,target,0),"no default grant");
         await Send("grant",change);
         Check(await access.PermittedAsync(id,target,1),"approved pair");
+        var viewer = System.Net.IPAddress.Loopback;
+        var receiver = System.Net.IPAddress.Parse("127.0.0.2");
+        using var testCert = new System.Security.Cryptography.X509Certificates.CertificateRequest(
+            "CN=fixture.invalid", deviceKey, HashAlgorithmName.SHA256).CreateSelfSigned(
+                DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddMinutes(5));
+        var pilot = new PilotSite(viewer,receiver,testCert,binding);
+        Check(pilot.Allowed(receiver,"/receiver/begin") && pilot.Allowed(receiver,"/receiver/enrol")
+            && !pilot.Allowed(receiver,"/account/grant") && !pilot.Allowed(viewer,"/receiver/enrol")
+            && !pilot.Allowed(System.Net.IPAddress.Parse("127.0.0.3"),"/receiver/begin"),"separate endpoint roles");
+        Check(await new Access(db,pilot).PermittedAsync(id,target,1)
+            && !await new Access(db,pilot with { Binding=null }).PermittedAsync(id,target,1)
+            && !await new Access(db,pilot with { Binding=binding with { Label="Other" } }).PermittedAsync(id,target,1),
+            "unconfigured or changed binding invalidates access");
         Check(!await access.PermittedAsync("other",target,1),"other account refused");
         Check(!await access.PermittedAsync(id,new string('F',64),1),"other target refused");
         await Send("grant",change,409);
@@ -95,7 +144,9 @@ try
         Check(!await access.PermittedAsync(id,target,1),"old grant refused");
         await Send("grant",new Change(target,2,true));
         Check(!await access.PermittedAsync(id,target,1) && await access.PermittedAsync(id,target,3),"stale generation refused");
-        Check(await db.History.CountAsync()==6,"audit saved");
+        Check(await db.History.CountAsync()==7,"audit saved");
+        Check(await device.CompleteAsync(db,await Answer(db)) && await access.PermittedAsync(id,target,3)
+            && await db.Assignments.CountAsync()==1,"repeat enrolment preserves grant and generation");
         await app.StopAsync();
     }
     await using(var app=Portal.Create(path,code,48739))
@@ -104,13 +155,25 @@ try
         Check(await Send("me",null,200)=="{\"signIn\":true}","restart invalidates browser session");
         await Send("verify",auth.Assert(await SignIn(),origin));
         await Send("grant",new Change(target,3,false));
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AccountDb>();
+        Check(await device.CompleteAsync(db,await Answer(db)) &&
+            await db.Assignments.AnyAsync(a => !a.Enabled && a.Generation == 4),"revocation survives re-registration");
         await app.StopAsync();
     }
     Console.WriteLine(count+" checks passed using a simulated authenticator and scratch database.");
 }
+
 finally
 {
     Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
     foreach(var suffix in new[]{"","-shm","-wal","-journal"})File.Delete(path+suffix);
     scratch.Delete();
+}
+
+sealed class PilotClock : TimeProvider
+{
+    private DateTimeOffset time = DateTimeOffset.UtcNow;
+    public override DateTimeOffset GetUtcNow() => time;
+    public void Advance(int seconds) => time = time.AddSeconds(seconds);
 }

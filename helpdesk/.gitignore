@@ -6,6 +6,7 @@ obj/
 *.pem
 *.key
 *.local.json
+pilot.json
 storage/
 artifacts/
 !Accounts/wwwroot/wordmark.png

@@ -4,10 +4,11 @@ using System.Text.Json;
 
 namespace Helpdesk;
 
-public sealed record PilotSite(IPAddress Local, IPAddress Receiver, X509Certificate2 Certificate)
+public sealed record PilotSite(IPAddress Local, IPAddress Receiver, X509Certificate2 Certificate,
+    ReceiverBinding? Binding = null)
 {
     public const string Origin = "https://helpdesk-account.home.lab:48733";
-    private sealed record Deployment(string Listen, string Receiver, string Leaf);
+    private sealed record Deployment(string Listen, string Receiver, string Leaf, ReceiverBinding? Binding = null);
     static IPAddress Lab(string text)
     {
         var ip=IPAddress.Parse(text);
@@ -16,8 +17,13 @@ public sealed record PilotSite(IPAddress Local, IPAddress Receiver, X509Certific
             throw new InvalidDataException("Expected a private IPv4 endpoint");
         return ip;
     }
-    public bool Allowed(IPAddress? remote, PathString path) =>
-        Local.Equals(remote) || (Receiver.Equals(remote) && path == "/health");
+    public bool Allowed(IPAddress? remote, PathString path)
+    {
+        if (path.StartsWithSegments("/receiver"))
+            return Binding != null && Receiver.Equals(remote) &&
+                (path == "/receiver/begin" || path == "/receiver/enrol");
+        return Local.Equals(remote) || (Receiver.Equals(remote) && path == "/health");
+    }
 
     public static PilotSite Load()
     {
@@ -33,6 +39,7 @@ public sealed record PilotSite(IPAddress Local, IPAddress Receiver, X509Certific
         if(!cert.HasPrivateKey || !cert.MatchesHostname(new Uri(Origin).Host,false,false)
             || cert.NotAfter<=DateTime.Now || cert.NotBefore>DateTime.Now)
             throw new InvalidDataException("Unavailable pilot certificate");
-        return new(listen,receiver,cert);
+        d.Binding?.Validate();
+        return new(listen,receiver,cert,d.Binding);
     }
 }

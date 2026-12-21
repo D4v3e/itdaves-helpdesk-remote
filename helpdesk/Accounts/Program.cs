@@ -87,6 +87,7 @@ public static class Portal
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         builder.Services.AddDbContext<AccountDb>(o => o.UseSqlite(
             new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = path, ForeignKeys = true }.ToString()));
+        if (site != null) builder.Services.AddSingleton(site);
         builder.Services.AddScoped<Access>();
         builder.Services.AddIdentityCore<IdentityUser>(o => o.Stores.SchemaVersion = IdentitySchemaVersions.Version3)
             .AddEntityFrameworkStores<AccountDb>().AddSignInManager();
@@ -165,6 +166,24 @@ public static class Portal
         app.UseDefaultFiles();
         app.UseStaticFiles();
         app.UseRateLimiter();
+        if (site?.Binding is { } binding)
+        {
+            var enrolment = new Enrolment(binding, TimeProvider.System);
+            var device = app.MapGroup("/receiver").RequireRateLimiting("actions");
+            device.AddEndpointFilter(async (ctx, next) =>
+            {
+                var c = ctx.HttpContext;
+                if (!site.Receiver.Equals(c.Connection.RemoteIpAddress) ||
+                    c.Request.Headers.ContainsKey("Cookie") || c.Request.Headers.ContainsKey("Authorization"))
+                    return Results.StatusCode(403);
+                return await next(ctx);
+            });
+            device.MapPost("/begin", async (AccountDb db) =>
+                await enrolment.BeginAsync(db) is byte[] nonce
+                    ? Results.Ok(new { nonce }) : Results.Conflict());
+            device.MapPost("/enrol", async (EnrolmentProof proof, AccountDb db) =>
+                await enrolment.CompleteAsync(db, proof) ? Results.NoContent() : Results.Unauthorized());
+        }
         var api = app.MapGroup("/account").RequireRateLimiting("actions");
         api.AddEndpointFilter(async (ctx,next) =>
         {
@@ -179,13 +198,13 @@ public static class Portal
             finally {gate.Release();}
         });
 
-        api.MapGet("/me",async (HttpContext c, AccountDb db) =>
+        api.MapGet("/me",async (HttpContext c, AccountDb db, Access access) =>
         {
             var account = SignedIn(c);
             if (account is null) return Results.Ok(new { signIn = await db.Users.AnyAsync() });
             var name = await db.Users.Where(x=>x.Id==account).Select(x=>x.UserName).SingleOrDefaultAsync();
             if(name is null) return Results.Unauthorized();
-            var devices = await db.Assignments.Where(a=>a.Account==account).OrderBy(a=>a.Label)
+            var devices = await access.ForOwner(account).OrderBy(a=>a.Label)
                 .Select(a=>new{a.Label,a.Receiver,a.Enabled,a.Generation}).ToListAsync();
             var events = await db.History.Where(a=>a.Account==account).OrderByDescending(a=>a.Id)
                 .Take(10).Select(a=>new{a.Action,a.At}).ToListAsync();

@@ -36,13 +36,22 @@ public sealed class Audit
 }
 
 // Receiver identity comes from verified enrolment. An ID typed in a browser is never an enrolment.
-public sealed class Access(AccountDb db)
+public sealed class Access(AccountDb db, PilotSite? site = null)
 {
+    public IQueryable<Assignment> ForOwner(string account)
+    {
+        var assignments = db.Assignments.Where(a => a.Account == account);
+        if (site == null) return assignments;
+        var fingerprint = site.Binding?.Fingerprint;
+        var label = site.Binding?.Label;
+        return assignments.Where(a => a.Receiver == fingerprint && a.Label == label);
+    }
+
     public async Task<bool> ChangeAsync(string account, string receiver, long generation, bool allow)
     {
         if (generation < 0 || generation == long.MaxValue) return false;
         await using var tx = await db.Database.BeginTransactionAsync();
-        var changed = await db.Assignments.Where(a => a.Account == account && a.Receiver == receiver
+        var changed = await ForOwner(account).Where(a => a.Receiver == receiver
             && a.Generation == generation && a.Enabled != allow)
             .ExecuteUpdateAsync(s => s.SetProperty(a => a.Enabled, allow)
                 .SetProperty(a => a.Generation, generation + 1));
@@ -55,6 +64,6 @@ public sealed class Access(AccountDb db)
     }
 
     public Task<bool> PermittedAsync(string account, string receiver, long generation) =>
-        db.Assignments.AsNoTracking().AnyAsync(a => a.Account == account && a.Receiver == receiver
+        ForOwner(account).AsNoTracking().AnyAsync(a => a.Receiver == receiver
             && a.Enabled && a.Generation == generation && generation > 0);
 }
