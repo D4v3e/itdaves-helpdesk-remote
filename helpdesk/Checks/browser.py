@@ -42,8 +42,7 @@ with tempfile.TemporaryDirectory(prefix="itd-browser-") as tmp:
             child.stdin.write("computer\n")
             child.stdin.flush()
             assert child.stdout.readline().strip()=="verified"
-            page.reload()
-            page.get_by_role("button", name="Grant Easy Access").click()
+            page.get_by_role("button", name="Grant Easy Access").click(timeout=10000)
             revoke=page.get_by_role("button", name="Revoke access")
             revoke.wait_for()
             page.screenshot(path=artifacts/"granted.png",full_page=True)

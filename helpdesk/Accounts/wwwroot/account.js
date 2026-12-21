@@ -15,7 +15,9 @@ async function api(route, body) {
   if (res.status !== 204) return res.json();
 }
 let initial = false;
+let polling = 0;
 const clearPrivate = () => {
+  clearTimeout(polling);
   el('desk').hidden = true;
   for (const id of ['devices','events','owner','noticeDesk']) el(id).replaceChildren();
 };
@@ -41,7 +43,7 @@ async function refresh() {
   el('desk').hidden = false;
   text('owner','Signed in · ' + state.name);
   if (!state.devices.length) {
-    const empty = line('div','No computers enrolled yet. Each receiver must be approved before you can grant access.');
+    const empty = line('div','No computers enrolled yet. Checking for newly verified computers every five seconds.');
     empty.className='empty';
     el('devices').append(empty);
   }
@@ -70,6 +72,7 @@ async function refresh() {
     row.append(line('small',new Date(event.at).toLocaleString()));
     el('events').append(row);
   }
+  polling = setTimeout(() => refresh().catch(clearPrivate), state.devices.length ? 60000 : 5000);
 }
 el('go').onclick=async()=>{
   el('go').disabled=true;
@@ -96,4 +99,3 @@ el('logout').onclick=async()=>{
   catch {text('noticeDesk','Sign-out could not be confirmed. Close the pilot window.');}
 };
 refresh().catch(()=>text('status','Cannot reach the local account service.'));
-setInterval(()=>{if(!el('desk').hidden) refresh().catch(clearPrivate);},60000);
