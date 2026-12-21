@@ -3073,6 +3073,7 @@ String getWindowName({WindowType? overrideType}) {
   final name = bind.mainGetAppNameSync();
   switch (overrideType ?? kWindowType) {
     case WindowType.Main:
+      if (name == 'ITDGrantPilot') return "IT Dave's Helpdesk · Easy Access test";
       return "IT Dave's Helpdesk Remote Support";
     case WindowType.FileTransfer:
       return "File Transfer - $name";

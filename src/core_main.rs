@@ -48,6 +48,10 @@ pub fn core_main() -> Option<CoreMainAction> {
     }
     crate::load_custom_client();
     #[cfg(windows)]
+    if crate::account_visit::ENABLED && !crate::account_visit::valid_launch() {
+        return None;
+    }
+    #[cfg(windows)]
     if !crate::platform::windows::bootstrap() {
         // return None to terminate the process
         return None;
@@ -160,7 +164,7 @@ pub fn core_main() -> Option<CoreMainAction> {
     }
     #[cfg(windows)]
     {
-        _is_quick_support |= !crate::platform::is_installed()
+        _is_quick_support |= !crate::account_visit::ENABLED && !crate::platform::is_installed()
             && args.is_empty()
             && (is_quick_support_exe(&arg_exe)
                 || config::LocalConfig::get_option("pre-elevate-service") == "Y"

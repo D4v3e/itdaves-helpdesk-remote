@@ -315,6 +315,8 @@ enum ConnAuditPrimaryAuth {
     TemporaryPassword = 2,
     PermanentPassword = 3,
     SwitchSides = 4,
+    #[cfg(windows)]
+    AccountVisit = 5,
 }
 
 impl ConnAuditPrimaryAuth {
@@ -372,6 +374,8 @@ pub struct Connection {
     port_forward_address: String,
     tx_to_cm: mpsc::UnboundedSender<ipc::Data>,
     authorized: bool,
+    #[cfg(windows)]
+    account_lease: Option<crate::account_visit::Lease>,
     // The place among the unauthorized connections; given back at authorization.
     unauthorized_id: Option<UnauthorizedID>,
     require_2fa: Option<totp_rs::TOTP>,
@@ -543,9 +547,14 @@ impl Connection {
         let _raii_control_permissions_id =
             raii::ControlPermissionsID::new(id, &control_permissions);
         let salt = Config::get_effective_permanent_password_salt();
+        let challenge_len = if cfg!(windows) && option_env!("ITD_GRANT_PREVIEW").is_some() {
+            48
+        } else {
+            6
+        };
         let hash = Hash {
             salt,
-            challenge: Config::get_auto_password(6),
+            challenge: Config::get_auto_password(challenge_len),
             ..Default::default()
         };
         let (tx_from_cm_holder, mut rx_from_cm) = mpsc::unbounded_channel::<ipc::Data>();
@@ -590,6 +599,8 @@ impl Connection {
             port_forward_address: "".to_owned(),
             tx_to_cm,
             authorized: false,
+            #[cfg(windows)]
+            account_lease: None,
             unauthorized_id: Some(unauthorized),
             keyboard: Self::permission(keys::OPTION_ENABLE_KEYBOARD, &control_permissions),
             clipboard: Self::permission(keys::OPTION_ENABLE_CLIPBOARD, &control_permissions),
@@ -753,6 +764,10 @@ impl Connection {
                 Some(data) = rx_from_cm.recv() => {
                     match data {
                         ipc::Data::Authorize => {
+                            #[cfg(windows)]
+                            if crate::account_visit::ENABLED {
+                                continue;
+                            }
                             conn.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::Click);
                             conn.trusted_device = None;
                             conn.require_2fa.take();
@@ -1170,6 +1185,11 @@ impl Connection {
                     }
                 }
                 _ = second_timer.tick() => {
+                    #[cfg(windows)]
+                    if crate::account_visit::ENABLED && conn.authorized && !conn.visit_active() {
+                        conn.on_close("Helpdesk grant expired or revoked", false).await;
+                        break;
+                    }
                     #[cfg(windows)]
                     conn.portable_check();
                     raii::AuthedConnID::check_wake_lock_on_setting_changed();
@@ -1850,6 +1870,10 @@ impl Connection {
     // Returns whether this connection should be kept alive.
     // `true` does not necessarily mean authorization succeeded (e.g. REQUIRE_2FA case).
     async fn send_logon_response_and_keep_alive(&mut self) -> bool {
+        #[cfg(windows)]
+        if crate::account_visit::ENABLED && !self.visit_active() {
+            return false;
+        }
         if self.authorized {
             return true;
         }
@@ -1905,6 +1929,10 @@ impl Connection {
             return false;
         }
         self.lr.trusted_device_v2_token.clear();
+        #[cfg(windows)]
+        if crate::account_visit::ENABLED && !self.visit_active() {
+            return false;
+        }
         self.authorized = true;
         self.unauthorized_id = None;
         // One-time means gone once it has let a peer in, not once that peer
@@ -2518,6 +2546,12 @@ impl Connection {
         self.input_key(key_event, true);
     }
 
+    #[cfg(windows)]
+    fn visit_active(&mut self) -> bool {
+        self.conn_audit_primary_auth == ConnAuditPrimaryAuth::AccountVisit
+            && self.account_lease.as_mut().is_some_and(crate::account_visit::Lease::active)
+    }
+
     fn verify_h1(&self, h1: &[u8]) -> bool {
         let mut hasher2 = Sha256::new();
         hasher2.update(h1);
@@ -2905,6 +2939,12 @@ impl Connection {
         }
         // After handling CloseReason messages, proceed to process other message types
         if let Some(message::Union::LoginRequest(lr)) = msg.union {
+            #[cfg(windows)]
+            if crate::account_visit::ENABLED && (lr.union.is_some() || lr.os_login.is_some()
+                || lr.password.len() != 32 || lr.username != Config::get_id()
+                || !config::is_incoming_only() || self.from_switch || self.account_lease.is_some()) {
+                return false;
+            }
             if !self.check_login_scope(&lr).await {
                 return false;
             }
@@ -3040,6 +3080,33 @@ impl Connection {
                 crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y"
                     && is_logon();
 
+            #[cfg(windows)]
+            if crate::account_visit::ENABLED {
+                let Some(port) = crate::account_visit::secured_port(&self.stream) else {
+                    return false;
+                };
+                let (failure, permitted) = self.check_failure(0).await;
+                if !permitted {
+                    return false;
+                }
+                let Some((mut verifier, lease)) = crate::account_visit::exchange(
+                    "receiver", &lr.my_id, &self.hash.challenge, port).await else {
+                    return false;
+                };
+                let valid = self.verify_h1(&verifier);
+                verifier.fill(0);
+                self.update_failure_with_scope(failure, valid, 0, FailureScope::Default);
+                if !valid {
+                    return false;
+                }
+                self.account_lease = Some(lease);
+                self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::AccountVisit);
+                if !self.send_logon_response_and_keep_alive().await {
+                    return false;
+                }
+                self.try_start_cm(lr.my_id, lr.my_name, self.authorized);
+                return true;
+            }
             if (password::approve_mode() == ApproveMode::Click && !allow_logon_screen_password)
                 || password::approve_mode() == ApproveMode::Both && !password::has_valid_password()
             {

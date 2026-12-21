@@ -2989,6 +2989,10 @@ impl LoginConfigHandler {
         self.peer_relay =
             config::option2bool("force-always-relay", &self.get_option("force-always-relay"))
                 || force_relay;
+        #[cfg(windows)]
+        if crate::account_visit::ENABLED {
+            self.peer_relay = true;
+        }
         self.policy_relay = self.peer_relay || Config::is_proxy();
         self.force_relay = self.policy_relay || use_ws();
         if let Some((real_id, server, key)) = &self.other_server {
@@ -4654,6 +4658,29 @@ pub async fn handle_hash(
     peer: &mut Stream,
 ) -> bool {
     lc.write().unwrap().hash = hash.clone();
+    #[cfg(windows)]
+    if crate::account_visit::ENABLED {
+        let target = {
+            let login = lc.read().unwrap();
+            if login.conn_type != ConnType::DEFAULT_CONN || !login.force_relay
+                || login.other_server.is_some() || config::is_incoming_only() {
+                return false;
+            }
+            login.id.clone()
+        };
+        let Some(port) = crate::account_visit::secured_port(peer) else { return false; };
+        let Some((mut verifier, _)) = crate::account_visit::exchange(
+            "viewer", &target, &hash.challenge, port).await else {
+            interface.msgbox("error", "Connection Error", "Helpdesk grant unavailable", "");
+            return false;
+        };
+        let mut digest = Sha256::new();
+        digest.update(&verifier);
+        verifier.fill(0);
+        digest.update(hash.challenge.as_bytes());
+        let response = digest.finalize().to_vec();
+        return send_login(lc, String::new(), String::new(), response, trust, peer).await.is_ok();
+    }
     // Take care of password application order
 
     // switch_uuid

@@ -2533,6 +2533,11 @@ pub fn apply_itdaves_branded_defaults() {
 
 pub fn load_custom_client() {
     apply_itdaves_branded_defaults();
+    #[cfg(windows)]
+    if crate::account_visit::ENABLED {
+        crate::account_visit::restrict();
+        return;
+    }
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());

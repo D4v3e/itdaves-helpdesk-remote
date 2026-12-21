@@ -54,7 +54,11 @@ pub const COMPRESS_LEVEL: i32 = 3;
 // is for translated text and must never be used as an installer identifier.
 pub const ITD_DISPLAY_NAME: &str = "IT Dave's Helpdesk";
 #[cfg(windows)]
-pub const ITD_APP_NAME: &str = "ITDavesHelpdesk";
+pub const ITD_APP_NAME: &str = if option_env!("ITD_GRANT_PREVIEW").is_some() {
+    "ITDGrantPilot"
+} else {
+    "ITDavesHelpdesk"
+};
 #[cfg(not(windows))]
 pub const ITD_APP_NAME: &str = ITD_DISPLAY_NAME;
 const SERIAL: i32 = 3;
@@ -1171,6 +1175,11 @@ impl Config {
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn gen_id() -> Option<String> {
+        #[cfg(windows)]
+        if ITD_APP_NAME == "ITDGrantPilot" {
+            return std::env::var("ITD_VISIT_ID").ok()
+                .filter(|s| s.len() == 10 && s.bytes().all(|b| b.is_ascii_digit()));
+        }
         let hostname_as_id = BUILTIN_SETTINGS
             .read()
             .unwrap()

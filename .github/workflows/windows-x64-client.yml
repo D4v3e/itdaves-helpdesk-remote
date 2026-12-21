@@ -7,6 +7,9 @@
 name: Windows x64 client
 
 on:
+  push:
+    branches: [test/account-easy-access-20261221]
+    paths: ['.github/workflows/windows-x64-client.yml']
   workflow_dispatch:
   # Tag pushes do not trigger this workflow. Publishing the unsigned
   # EXE/MSI and their SHA-256 is Step 6 (`gh release create`) so C5
@@ -19,6 +22,7 @@ permissions:
 
 env:
   ITD_PRIVATE_ACCOUNT_PILOT: "1"
+  ITD_GRANT_PREVIEW: "1"
   SCITER_RUST_VERSION: "1.75"
   LLVM_VERSION: "15.0.6"
   FLUTTER_VERSION: "3.24.5"
@@ -233,6 +237,7 @@ jobs:
           path: rustdesk
 
       - name: Build self-extracted executable
+        if: env.ITD_GRANT_PREVIEW != '1'
         shell: bash
         run: |
           pushd ./libs/portable
@@ -244,9 +249,11 @@ jobs:
           sha256sum ./SignOutput/ITDavesHelpdesk-*.exe
 
       - name: Add MSBuild to PATH
+        if: env.ITD_GRANT_PREVIEW != '1'
         uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
 
       - name: Build msi
+        if: env.ITD_GRANT_PREVIEW != '1'
         shell: pwsh
         run: |
           pushd ./res/msi
@@ -260,6 +267,7 @@ jobs:
           sha256sum ./SignOutput/ITDavesHelpdesk-*.msi
 
       - name: Upload unsigned EXE and MSI
+        if: env.ITD_GRANT_PREVIEW != '1'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: itdaves-helpdesk-windows-x86_64
