@@ -1,0 +1,11 @@
+bin/
+obj/
+*.db*
+*.sqlite*
+*.pfx
+*.pem
+*.key
+*.local.json
+storage/
+artifacts/
+!Accounts/wwwroot/wordmark.png

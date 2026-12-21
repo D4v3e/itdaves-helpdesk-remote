@@ -1,0 +1,34 @@
+name: Helpdesk account pilot (Windows)
+on:
+  workflow_dispatch:
+  push:
+    branches: [test/account-easy-access-20261221]
+    paths:
+      - 'helpdesk/**'
+      - '.github/workflows/helpdesk-accounts.yml'
+permissions:
+  contents: read
+jobs:
+  account:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: helpdesk
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Restore locked dependencies
+        run: dotnet restore Checks --locked-mode --configfile NuGet.Config -p:NuGetAuditMode=all
+      - name: Check passkey and assignment handling with temporary test data
+        run: dotnet run --project Checks --no-restore -c Release
+      - name: Publish the unsigned private pilot without deployment settings
+        run: dotnet publish Accounts --no-restore -c Release -r win-x64 --self-contained true -o artifacts/portal
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: ITDave-Account-Pilot-win-x64-unsigned
+          path: helpdesk/artifacts/portal/
+          if-no-files-found: error
+          retention-days: 7

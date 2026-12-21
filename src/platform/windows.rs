@@ -2817,6 +2817,36 @@ fn set_process_rdp_window_title(process_id: DWORD, name: &str) -> io::Result<()>
     Ok(())
 }
 
+#[cfg(feature = "flutter")]
+pub fn close_helpdesk_main_window() -> ResultType<()> {
+    let class = wide_string(FLUTTER_RUNNER_WIN32_WINDOW_CLASS);
+    // Exact main title from getWindowName(). Never close an installer, prompt or session.
+    let title = wide_string("IT Dave's Helpdesk Remote Support");
+    unsafe {
+        let hwnd = FindWindowW(class.as_ptr(), title.as_ptr());
+        if hwnd.is_null() {
+            return Ok(());
+        }
+        let mut pid = 0;
+        let thread = GetWindowThreadProcessId(hwnd, &mut pid);
+        if thread == 0 || pid == 0 {
+            return Err(anyhow!("Cannot identify the Helpdesk window"));
+        }
+        let image = std::fs::canonicalize(get_process_executable_path(pid)?)?;
+        if image != std::fs::canonicalize(std::env::current_exe()?)? {
+            return Err(anyhow!("Different Helpdesk installation"));
+        }
+        let mut check = 0;
+        if GetWindowThreadProcessId(hwnd, &mut check) != thread || check != pid {
+            return Err(anyhow!("Helpdesk window changed"));
+        }
+        if PostMessageW(hwnd, WM_CLOSE, 0, 0) == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+    }
+    Ok(())
+}
+
 /// send message to currently shown window
 pub fn send_message_to_hnwd(
     class_name: &str,

@@ -7,6 +7,9 @@
 name: Windows x64 client
 
 on:
+  push:
+    branches: [test/account-easy-access-20261221]
+    paths: ['.github/workflows/windows-x64-client.yml']
   workflow_dispatch:
   # Tag pushes do not trigger this workflow. Publishing the unsigned
   # EXE/MSI and their SHA-256 is Step 6 (`gh release create`) so C5
@@ -14,10 +17,11 @@ on:
   # would not be bit-identical.
 
 permissions:
-  contents: write
+  contents: read
   actions: read
 
 env:
+  ITD_PRIVATE_ACCOUNT_PILOT: "1"
   SCITER_RUST_VERSION: "1.75"
   LLVM_VERSION: "15.0.6"
   FLUTTER_VERSION: "3.24.5"

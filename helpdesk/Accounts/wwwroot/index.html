@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#06272b"><link rel="stylesheet" href="/shell.css">
+<title>IT Dave’s Helpdesk · Easy Access</title><script defer src="/account.js"></script>
+</head><body>
+<header><img src="/wordmark.png" alt="IT Dave’s Helpdesk"><div class="scope">Private pilot</div></header>
+<main>
+<section id="gate">
+<div class="lead"><div class="eyebrow">Technician account</div>
+<h1 id="title">Easy Access</h1>
+<p id="intro">Checking the local sign-in service…</p></div>
+<div class="card">
+<svg class="key" viewBox="0 0 64 52" aria-hidden="true"><circle cx="20" cy="14" r="9"/><path d="M3 43v-5c0-10 18-15 25-9m17-1v7l4 4-4 4v6l-5-3V28a10 10 0 1 1 5 0Z"/><circle cx="42.5" cy="17" r="1"/></svg>
+<h2 id="method">Sign in with a passkey</h2>
+<p id="info">Use Windows Hello or a security key on your technician PC.</p>
+<div id="first" hidden><label for="code">Private setup code</label>
+<input id="code" type="password" autocomplete="off" maxlength="32" spellcheck="false" aria-describedby="notice">
+<small id="notice">Use the one-time code shown in the local setup window.</small></div>
+<button id="go" disabled>Continue</button><p id="status" role="status"></p>
+</div></section>
+<section id="desk" hidden><div class="bar"><div><div class="eyebrow" id="owner"></div>
+<h1>Easy Access</h1></div><button class="quiet" id="logout">Sign out</button></div>
+<div class="grid"><article class="card"><h2>Enrolled computers</h2><p>Only computers assigned to this account can appear here.</p>
+<div id="devices"></div></article>
+<article class="card"><h2>Account activity</h2><ol id="events"></ol></article></div>
+<p id="noticeDesk" role="status"></p></section>
+</main><footer>Account pilot · Local only <span>Remote sessions are not enabled in this preview.</span></footer>
+</body></html>

@@ -1,0 +1,27 @@
+*{box-sizing:border-box} [hidden]{display:none!important}
+:root{color-scheme:dark;--sea:#092f33;--muted:#b0c9ca;--line:#295156;--orange:#ff682f}
+body{margin:0;background:#052327;color:#f6faf9;font:16px/1.55 'Segoe UI',system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+header,footer,.bar,.row{display:flex;align-items:center;justify-content:space-between;gap:18px}
+header,footer{padding:22px max(6vw,calc((100vw - 1060px)/2));border-bottom:1px solid var(--line)}
+header img{width:206px;max-width:56%;height:auto}
+.scope{color:#d3e6e5;background:#0e383c;padding:6px 14px;font-size:13px;border-radius:24px}
+main{margin:auto;width:min(1060px,88%);padding:64px 0}
+#gate,.grid{display:grid;grid-template-columns:1fr .87fr;gap:7%;align-items:center}
+.eyebrow{color:#ff8c5f;letter-spacing:2px;text-transform:uppercase;font-size:13px;font-weight:650}
+h1{font-size:clamp(39px,5.4vw,68px);line-height:1.06;letter-spacing:-.045em;margin:14px 0 24px}
+h2{margin:0 0 9px;font-size:24px;line-height:1.25;letter-spacing:-.02em}
+p,small,footer{color:var(--muted)}p{margin:0 0 24px}.lead p{font-size:19px;max-width:405px}
+.card{background:var(--sea);border:1px solid var(--line);padding:clamp(22px,3vw,38px);border-radius:19px}
+.key{width:56px;margin-bottom:24px;fill:none;stroke:#ff8957;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+label,small{display:block;font-size:14px}input,button{color:inherit;font:inherit;border-radius:9px;border:1px solid #517074}
+input{margin:9px 0 6px;width:100%;padding:11px;background:#031f23}
+button{background:var(--orange);border-color:var(--orange);font-weight:660;padding:12px 19px;cursor:pointer;color:#092125}button:hover{filter:brightness(1.09)}
+:focus-visible{outline:3px solid #ffc19e;outline-offset:3px}button:disabled{opacity:.6;cursor:wait}
+#go{margin-top:20px;width:100%}button.quiet{color:#eef8f7;background:transparent;border-color:#5d8083}
+#status,#noticeDesk{margin:12px 0 0;color:#ffc4a8;font-size:14px}#status:empty{margin:0}
+.grid{gap:26px;grid-template-columns:1.25fr 1fr;align-items:start;margin-top:18px}
+.row,li{padding:15px 0;border-top:1px solid var(--line)}
+.row button{font-size:14px}ol{list-style:none;padding:0;margin-bottom:0}
+.empty{padding:20px;border:1px dashed #477174;border-radius:10px;color:#d2e5e5}
+footer{border:0;border-top:1px solid var(--line);font-size:13px}
+@media(max-width:800px){#gate,.grid{grid-template-columns:1fr;gap:20px}main{padding:36px 0}.bar,.row,footer{flex-wrap:wrap}.lead p{margin:0}}

@@ -2279,12 +2279,30 @@ class _Account extends StatefulWidget {
 }
 
 class _AccountState extends State<_Account> {
+  static const _showPilot = bool.fromEnvironment('ITD_PRIVATE_ACCOUNT_PILOT');
+
+  Future<void> _openHelpdesk() async {
+    try {
+      if (await launchUrl(Uri.parse('https://helpdesk-account.home.lab:48733/'),
+          mode: LaunchMode.externalApplication)) {
+        return;
+      }
+    } catch (_) {
+      // A failed browser launch must not fall through to another account.
+    }
+    showToast(translate('Connection Error'));
+  }
+
   @override
   Widget build(BuildContext context) {
     final scrollController = ScrollController();
     return ListView(
       controller: scrollController,
       children: [
+        if (isWindows && _showPilot)
+          _Card(
+              title: "IT Dave's Helpdesk · Easy Access",
+              children: [_Button('Login', _openHelpdesk)]),
         _Card(title: 'Account', children: [accountAction(), useInfo()]),
       ],
     ).marginOnly(bottom: _kListViewBottomMargin);

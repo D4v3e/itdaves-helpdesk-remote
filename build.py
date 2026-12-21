@@ -973,7 +973,8 @@ def build_flutter_windows(version, features, skip_portable_pack):
             print("cargo build failed, please check rust source code.")
             exit(-1)
     os.chdir('flutter')
-    system2('flutter build windows --release')
+    pilot = ' --dart-define=ITD_PRIVATE_ACCOUNT_PILOT=true' if os.environ.get('ITD_PRIVATE_ACCOUNT_PILOT') == '1' else ''
+    system2('flutter build windows --release' + pilot)
     os.chdir('..')
     shutil.copy2('target/release/deps/dylib_virtual_display.dll',
                  flutter_build_dir_2)

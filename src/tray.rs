@@ -80,6 +80,12 @@ fn make_tray() -> hbb_common::ResultType<()> {
     } else {
         tray_menu.append_items(&[&open_i]).ok();
     }
+    #[cfg(all(windows, feature = "flutter"))]
+    let close_i = {
+        let item = MenuItem::new("Exit main window (keep service running)", true, None);
+        allow_err!(tray_menu.insert(&item, 1));
+        item
+    };
     let tooltip = |count: usize| {
         if count == 0 {
             format!(
@@ -188,6 +194,11 @@ fn make_tray() -> hbb_common::ResultType<()> {
         }
 
         if let Ok(event) = menu_channel.try_recv() {
+            #[cfg(all(windows, feature = "flutter"))]
+            if event.id == close_i.id() {
+                allow_err!(crate::platform::windows::close_helpdesk_main_window());
+                return;
+            }
             if let Some(quit_i) = &quit_i {
                 if event.id == quit_i.id() {
                     /* failed in windows, seems no permission to check system process
