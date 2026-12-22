@@ -376,6 +376,8 @@ pub struct Connection {
     authorized: bool,
     #[cfg(windows)]
     account_lease: Option<crate::account_visit::Lease>,
+    #[cfg(windows)]
+    account_request: bool,
     // The place among the unauthorized connections; given back at authorization.
     unauthorized_id: Option<UnauthorizedID>,
     require_2fa: Option<totp_rs::TOTP>,
@@ -547,7 +549,8 @@ impl Connection {
         let _raii_control_permissions_id =
             raii::ControlPermissionsID::new(id, &control_permissions);
         let salt = Config::get_effective_permanent_password_salt();
-        let challenge_len = if cfg!(windows) && option_env!("ITD_GRANT_PREVIEW").is_some() {
+        let challenge_len = if cfg!(windows) && (option_env!("ITD_GRANT_PREVIEW").is_some()
+            || option_env!("ITD_ACCOUNT_RECEIVER").is_some()) {
             48
         } else {
             6
@@ -601,6 +604,8 @@ impl Connection {
             authorized: false,
             #[cfg(windows)]
             account_lease: None,
+            #[cfg(windows)]
+            account_request: crate::account_visit::ENABLED,
             unauthorized_id: Some(unauthorized),
             keyboard: Self::permission(keys::OPTION_ENABLE_KEYBOARD, &control_permissions),
             clipboard: Self::permission(keys::OPTION_ENABLE_CLIPBOARD, &control_permissions),
@@ -765,7 +770,7 @@ impl Connection {
                     match data {
                         ipc::Data::Authorize => {
                             #[cfg(windows)]
-                            if crate::account_visit::ENABLED {
+                            if conn.account_request {
                                 continue;
                             }
                             conn.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::Click);
@@ -1186,7 +1191,7 @@ impl Connection {
                 }
                 _ = second_timer.tick() => {
                     #[cfg(windows)]
-                    if crate::account_visit::ENABLED && conn.authorized && !conn.visit_active() {
+                    if conn.account_request && conn.authorized && !conn.visit_active() {
                         conn.on_close("Helpdesk grant expired or revoked", false).await;
                         break;
                     }
@@ -1871,7 +1876,7 @@ impl Connection {
     // `true` does not necessarily mean authorization succeeded (e.g. REQUIRE_2FA case).
     async fn send_logon_response_and_keep_alive(&mut self) -> bool {
         #[cfg(windows)]
-        if crate::account_visit::ENABLED && !self.visit_active() {
+        if self.account_request && !self.visit_active() {
             return false;
         }
         if self.authorized {
@@ -1930,7 +1935,7 @@ impl Connection {
         }
         self.lr.trusted_device_v2_token.clear();
         #[cfg(windows)]
-        if crate::account_visit::ENABLED && !self.visit_active() {
+        if self.account_request && !self.visit_active() {
             return false;
         }
         self.authorized = true;
@@ -2940,10 +2945,19 @@ impl Connection {
         // After handling CloseReason messages, proceed to process other message types
         if let Some(message::Union::LoginRequest(lr)) = msg.union {
             #[cfg(windows)]
-            if crate::account_visit::ENABLED && (lr.union.is_some() || lr.os_login.is_some()
-                || lr.password.len() != 32 || lr.username != Config::get_id()
-                || !config::is_incoming_only() || self.from_switch || self.account_lease.is_some()) {
-                return false;
+            {
+                if lr.itd_account_visit {
+                    if !crate::account_visit::SERVICE || self.authorized || !self.lr.my_id.is_empty() {
+                        return false;
+                    }
+                    self.account_request = true;
+                }
+                if self.account_request && (!lr.itd_account_visit || lr.union.is_some()
+                    || lr.os_login.is_some() || lr.password.len() != 32
+                    || lr.username != Config::get_id() || self.from_switch
+                    || self.account_lease.is_some()) {
+                    return false;
+                }
             }
             if !self.check_login_scope(&lr).await {
                 return false;
@@ -3081,7 +3095,7 @@ impl Connection {
                     && is_logon();
 
             #[cfg(windows)]
-            if crate::account_visit::ENABLED {
+            if self.account_request {
                 let Some(port) = crate::account_visit::secured_port(&self.stream) else {
                     return false;
                 };
@@ -3089,8 +3103,8 @@ impl Connection {
                 if !permitted {
                     return false;
                 }
-                let Some((mut verifier, lease)) = crate::account_visit::exchange(
-                    "receiver", &lr.my_id, &self.hash.challenge, port).await else {
+                let Some((mut verifier, lease)) = crate::account_visit::authorise(
+                    &lr.my_id, &self.hash.challenge, port).await else {
                     return false;
                 };
                 let valid = self.verify_h1(&verifier);

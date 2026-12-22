@@ -17,14 +17,16 @@ use std::{
 };
 
 pub const ENABLED: bool = option_env!("ITD_GRANT_PREVIEW").is_some();
-const BROKER: &str = r"C:\Program Files\ITD-Account-Pilot\visit-1\ITDave.Accounts.exe";
+pub const SERVICE: bool = option_env!("ITD_ACCOUNT_RECEIVER").is_some();
+const BROKER: &str = r"C:\Program Files\ITD-Account-Pilot\service-1\ITDave.Accounts.exe";
 
 fn matches_env(name: &str, value: &str) -> bool {
     env::var(name).as_deref() == Ok(value)
 }
 
 fn valid_id(value: &str) -> bool {
-    value.len() == 10 && value.bytes().all(|b| b.is_ascii_digit())
+    (6..=12).contains(&value.len()) && !value.starts_with('0') &&
+        value.bytes().all(|b| b.is_ascii_digit())
 }
 
 pub fn valid_launch() -> bool {
@@ -95,20 +97,30 @@ fn trusted_pipe() -> Option<NamedPipeClient> {
     Some(pipe)
 }
 
-pub struct Lease {
-    pipe: NamedPipeClient,
-    last: Instant,
+mod installed;
+pub use installed::authorise;
+
+pub enum Lease {
+    Pipe(NamedPipeClient, Instant),
+    Service(hbb_common::tokio::sync::watch::Receiver<Instant>),
 }
 
 impl Lease {
     pub fn active(&mut self) -> bool {
+        let (pipe, last) = match self {
+            Self::Pipe(pipe, last) => (pipe, last),
+            Self::Service(rx) => {
+                return rx.has_changed().is_ok()
+                    && rx.borrow_and_update().elapsed() < Duration::from_secs(8);
+            }
+        };
         let mut b = [0; 16];
-        if self.last.elapsed() >= Duration::from_secs(8) {
+        if last.elapsed() >= Duration::from_secs(8) {
             return false;
         }
-        match self.pipe.try_read(&mut b) {
+        match pipe.try_read(&mut b) {
             Ok(n) if n > 0 && b[..n].iter().all(|x| *x == 1) => {
-                self.last = Instant::now();
+                *last = Instant::now();
                 true
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => true,
@@ -134,7 +146,7 @@ pub async fn exchange(role: &str, peer: &str, challenge: &str, port: u16)
         pipe.write_all(request.as_bytes()).await.ok()?;
         let mut value = [0; 32];
         pipe.read_exact(&mut value).await.ok()?;
-        Some((value, Lease { pipe, last: Instant::now() }))
+        Some((value, Lease::Pipe(pipe, Instant::now())))
     }).await.ok()?
 }
 

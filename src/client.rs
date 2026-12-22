@@ -3862,6 +3862,7 @@ impl LoginConfigHandler {
         };
         let mut lr = LoginRequest {
             username: pure_id,
+            itd_account_visit: cfg!(windows) && option_env!("ITD_GRANT_PREVIEW").is_some(),
             password: password.into(),
             my_id,
             my_name: display_name,
