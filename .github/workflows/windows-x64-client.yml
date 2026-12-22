@@ -7,9 +7,6 @@
 name: Windows x64 client
 
 on:
-  push:
-    branches: [test/account-easy-access-20261221]
-    paths: ['.github/workflows/windows-x64-client.yml']
   workflow_dispatch:
   # Only paired private test artifacts are produced. No tag or release.
 
