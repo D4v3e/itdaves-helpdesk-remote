@@ -14,19 +14,19 @@ namespace Helpdesk;
 public sealed record VisitPair(string Viewer, string Receiver, string Computer, string Role,
     string Relay, string Leaf, Dictionary<string,string> Files)
 {
-    public const string Home = @"C:\Program Files\ITD-Account-Pilot\visit-1";
+    public const string Home = @"C:\Program Files\ITD-Account-Pilot\service-1";
     public static string Client => Path.Combine(Home,"client","ITDavesHelpdesk.exe");
     public static void Status(string state)
     {
         // Fixed milestones only. Never include a challenge, device ID or exception message.
         var dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ITDave","Visit-1");
+            "ITDave","Service-1");
         Directory.CreateDirectory(dir);
         var line=DateTimeOffset.UtcNow.ToString("u")+" "+state;
         Console.WriteLine(line);
         File.AppendAllText(Path.Combine(dir,"status.log"),line+Environment.NewLine);
     }
-    private static bool Id(string value) => value is { Length: 10 } && value[0] == '1' &&
+    public static bool ValidId(string value) => value is { Length: >= 6 and <= 12 } && value[0] != '0' &&
         value.All(char.IsAsciiDigit);
     public static VisitPair Load(string role)
     {
@@ -35,7 +35,7 @@ public sealed record VisitPair(string Viewer, string Receiver, string Computer, 
                 StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Use the private pilot folder");
         var data = JsonSerializer.Deserialize<VisitPair>(File.ReadAllBytes(Path.Combine(Home,"visit.json")));
         if (data == null || data.Role != role || data.Computer != Environment.MachineName ||
-            !Id(data.Receiver) || !Id(data.Viewer) || data.Receiver == data.Viewer ||
+            !ValidId(data.Receiver) || !ValidId(data.Viewer) || data.Receiver == data.Viewer ||
             data.Leaf.Length != 64 || !data.Leaf.All(char.IsAsciiHexDigitUpper) ||
             IPAddress.Parse(data.Relay).GetAddressBytes().Length != 4)
             throw new InvalidDataException("Invalid test pair");
@@ -106,7 +106,7 @@ public sealed class DesktopVisit : IDisposable
         // The installed SYSTEM server shares the desktop and executable name.
         // Track only this user's own pilot child. The marker never grants access.
         var state=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ITDave","Visit-1");
+            "ITDave","Service-1");
         Directory.CreateDirectory(state);
         var marker=Path.Combine(state,"previous.pid");
         using var guard=new FileStream(Path.Combine(state,"launch.lock"),FileMode.OpenOrCreate,

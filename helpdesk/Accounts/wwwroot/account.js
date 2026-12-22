@@ -43,8 +43,8 @@ async function refresh() {
   el('desk').hidden = false;
   text('owner','Signed in · ' + state.name);
   if(state.canVisit) {
-    text('scope','Use your Helpdesk sign-in to connect through the office relay. This test lasts up to three minutes.');
-    text('foot','End the visit or sign out to disconnect.');
+    text('scope','Connect through the office relay using your passkey. Visits end when your 15-minute sign-in expires.');
+    text('foot','End visit keeps your grant. Revoke access also blocks future visits.');
   }
   if (!state.devices.length) {
     const empty = line('div','No computers enrolled yet. Checking for newly verified computers every five seconds.');

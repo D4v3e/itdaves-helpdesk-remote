@@ -123,7 +123,11 @@ try
             "CN=fixture.invalid", deviceKey, HashAlgorithmName.SHA256).CreateSelfSigned(
                 DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddMinutes(5));
         var pilot = new PilotSite(viewer,receiver,testCert,binding);
-        var pair = new VisitPair("1111111111","1222222222","fixture","viewer","192.0.2.1","fixture",new());
+        var pair = new VisitPair("1111111111","122222222","fixture","viewer","192.0.2.1","fixture",new());
+        Check(VisitPair.ValidId(pair.Viewer) && VisitPair.ValidId(pair.Receiver)
+            && !VisitPair.ValidId("012345678") && !VisitPair.ValidId("123456/r")
+            && !VisitPair.ValidId("1234567890123") && !VisitPair.ValidId("12345"),
+            "installed and trial IDs accepted, malformed IDs rejected");
         var livePilot=pilot with { Pair=pair };
         Check(livePilot.Allowed(receiver,"/receiver/visit") && !livePilot.Allowed(viewer,"/receiver/visit")
             && !pilot.Allowed(receiver,"/receiver/visit"), "only the bound receiver can redeem on the visit site");
@@ -136,6 +140,24 @@ try
         var offer=visit.Offer(nonce);
         Check(offer is {Length:32} && visit.Offer(nonce)==null,"one launch per challenge");
         var request=SignVisit(0);
+        using(var bounded=new Visit(id,"fixture",target,1,new PilotClock()))
+        {
+            Check(bounded.Offer(nonce)!=null && !SignVisit(451).Verified(pair,binding)
+                && SignVisit(450).Verified(pair,binding), "bounded installed renewal counter");
+        }
+        var longClock = new PilotClock();
+        using(var longVisit = new Visit(id,"fixture",target,1,longClock))
+        {
+            longVisit.Offer(nonce);
+            bool valid=true;
+            for(int i=0;i<450;i++)
+            {
+                valid &= longVisit.Redeem(SignVisit(i),pair,binding)!=null;
+                longClock.Advance(2);
+            }
+            Check(valid && !longVisit.Live && longVisit.Redeem(SignVisit(450),pair,binding)==null,
+                "renewals allow visits beyond the previous three-minute test and stop at sign-in expiry");
+        }
         Check(visit.Redeem(request with {Challenge=new string('Z',48)},pair,binding)==null &&
             visit.Redeem(request,pair with {Viewer="1333333333"},binding)==null &&
             visit.Redeem(request with {Signature=new byte[64]},pair,binding)==null &&

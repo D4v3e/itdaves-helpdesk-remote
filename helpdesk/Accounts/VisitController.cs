@@ -96,7 +96,7 @@ public sealed class VisitController(VisitPair pair, ReceiverBinding receiver, Se
         try
         {
             using var limit=CancellationTokenSource.CreateLinkedTokenSource(stopping);
-            limit.CancelAfter(TimeSpan.FromMinutes(3));
+            limit.CancelAfter(TimeSpan.FromMinutes(15));
             using var desktop=new DesktopVisit(pair);
             VisitPair.Status("Viewer opened");
             var hello=desktop.ReadChallengeAsync(limit.Token);

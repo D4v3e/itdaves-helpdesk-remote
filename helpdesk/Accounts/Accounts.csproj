@@ -9,6 +9,9 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The installed Windows service performs the signed device exchange. -->
+    <Compile Remove="ReceiverVisit.cs" />
+    <Content Remove="pilot.json;visit.json;receiver.json" />
     <Content Update="wwwroot/**" CopyToOutputDirectory="PreserveNewest"/>
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />

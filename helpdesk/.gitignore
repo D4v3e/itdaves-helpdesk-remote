@@ -8,6 +8,9 @@ obj/
 *.local.json
 pilot.json
 visit.json
+receiver.json
+*.cer
+*.req
 storage/
 artifacts/
 !Accounts/wwwroot/wordmark.png

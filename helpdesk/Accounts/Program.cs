@@ -8,15 +8,9 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
-if(args is ["--receiver-visit"] && OperatingSystem.IsWindows())
-{
-    try { await ReceiverVisit.RunAsync(); }
-    catch(Exception e) {
-        VisitPair.Status("Receiver stopped · "+e.GetType().Name);
-        Environment.ExitCode=1;
-    }
-    return;
-}
+// The installed receiver handles its own device proof. No local desktop
+// helper or interactive Windows login is needed at the remote computer.
+if(args is ["--receiver-visit"]) return;
 if (args is ["--check-site"])
 {
     var check=PilotSite.Load();

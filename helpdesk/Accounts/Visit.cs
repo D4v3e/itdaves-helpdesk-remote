@@ -16,7 +16,7 @@ public sealed record VisitProof(string Challenge, int Sequence, byte[] PublicPoi
 
     public bool Verified(VisitPair pair, ReceiverBinding binding)
     {
-        if (!ValidChallenge(Challenge) || Sequence is < 0 or > 120) return false;
+        if (!ValidChallenge(Challenge) || Sequence is < 0 or > 450) return false;
         return Enrolment.Verify(binding, new(PublicPoint,Signature), Message(pair,Challenge,Sequence));
     }
 }
@@ -26,7 +26,7 @@ public sealed record VisitProof(string Challenge, int Sequence, byte[] PublicPoi
 public sealed class Visit(string owner, string session, string receiver, long generation,
     TimeProvider clock) : IDisposable
 {
-    private readonly DateTimeOffset deadline = clock.GetUtcNow().AddMinutes(3);
+    private readonly DateTimeOffset deadline = clock.GetUtcNow().AddMinutes(15);
     private DateTimeOffset next = clock.GetUtcNow().AddSeconds(60);
     private string? challenge;
     private byte[]? verifier;
