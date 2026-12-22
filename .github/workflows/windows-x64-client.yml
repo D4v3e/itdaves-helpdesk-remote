@@ -11,10 +11,7 @@ on:
     branches: [test/account-easy-access-20261221]
     paths: ['.github/workflows/windows-x64-client.yml']
   workflow_dispatch:
-  # Tag pushes do not trigger this workflow. Publishing the unsigned
-  # EXE/MSI and their SHA-256 is Step 6 (`gh release create`) so C5
-  # hashes match the attached files. A second tag-triggered build
-  # would not be bit-identical.
+  # Only paired private test artifacts are produced. No tag or release.
 
 permissions:
   contents: read

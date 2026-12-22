@@ -1,4 +1,5 @@
 //! Windows CNG machine registration and IPv4 socket ownership.
+use hbb_common::log;
 use std::{net::Ipv4Addr, ptr::{null, null_mut}};
 
 #[link(name="ncrypt")]
